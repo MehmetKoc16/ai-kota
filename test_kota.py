@@ -373,6 +373,23 @@ class TestKota(unittest.TestCase):
         self.assertEqual(sonuc["durum"], "ok")
         self.assertEqual(sonuc["pencereler"][0]["kullanilan"], 33)
 
+    def test_claude_giris_kapaliysa_acik_hata(self) -> None:
+        """NEDEN: CLI girişi kapanınca (2026-11-26) araç eski claude.json'a düşüp %0 'bayat' gösterdi; açık hata vermeli."""
+        claude_yolu = self.kota_dizin / "claude.json"
+        claude_yolu.write_text(json.dumps(ORNEK_CLAUDE_JSON), encoding="utf-8")
+        with patch.object(kota, "_claude_exe_bul", return_value=Path("claude.exe")), patch.object(kota, "_claude_cli_istek", side_effect=RuntimeError(kota.CLAUDE_GIRIS_YOK)):
+            sonuc = kota.claude_oku(simdi=SIMDI)
+        self.assertEqual(sonuc["durum"], "hata")
+        self.assertEqual(sonuc["hata"], kota.CLAUDE_GIRIS_YOK)
+
+    def test_claude_gecici_cli_hatasi_yedege_duser(self) -> None:
+        """NEDEN: Giriş dışındaki CLI hatalarında (ağ, zaman aşımı) yedek kaynak kullanılmaya devam etmeli."""
+        claude_yolu = self.kota_dizin / "claude.json"
+        claude_yolu.write_text(json.dumps(ORNEK_CLAUDE_JSON), encoding="utf-8")
+        with patch.object(kota, "_claude_exe_bul", return_value=Path("claude.exe")), patch.object(kota, "_claude_cli_istek", side_effect=RuntimeError("Claude Code CLI zaman aşımına uğradı")):
+            sonuc = kota.claude_oku(simdi=SIMDI)
+        self.assertNotEqual(sonuc["durum"], "hata")
+
     def test_claude_cli_calistir_false(self) -> None:
         """NEDEN: calistir=False iken CLI isteğinin başlatılmadığını doğrular."""
         with patch.object(kota, "_claude_cli_istek") as istek:

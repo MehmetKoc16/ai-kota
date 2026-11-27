@@ -632,6 +632,8 @@ def _claude_cli_istek(exe: Path, zaman_asimi: float = 30) -> dict[str, Any]:
             if yanit.get("subtype") != "success":
                 raise RuntimeError("Claude Code kullanım isteği başarısız")
             payload = yanit.get("response")
+            if isinstance(payload, dict) and payload.get("subscription_type") is None and not payload.get("rate_limits_available"):
+                raise RuntimeError(CLAUDE_GIRIS_YOK)
             if not isinstance(payload, dict) or not payload.get("rate_limits_available") or not isinstance(payload.get("rate_limits"), dict):
                 raise RuntimeError("Claude Code kota verisi kullanılamıyor")
             return payload
@@ -642,8 +644,14 @@ def _claude_cli_istek(exe: Path, zaman_asimi: float = 30) -> dict[str, Any]:
         raise
 
 
+CLAUDE_GIRIS_YOK = "Claude Code girişi kapalı: terminalde claude auth login çalıştır"
+_SON_CLI_HATASI: str | None = None
+
+
 def claude_cli_oku(simdi: datetime | None = None, calistir: bool = True) -> dict[str, Any] | None:
     """CLI kota verisini 120 saniyelik önbellekten veya doğrudan alır."""
+    global _SON_CLI_HATASI
+    _SON_CLI_HATASI = None
     simdi_dt = _simdi_al(simdi)
     yol = veri_dizini() / "claude_cli_onbellek.json"
     onbellek = None
@@ -665,8 +673,8 @@ def claude_cli_oku(simdi: datetime | None = None, calistir: bool = True) -> dict
             tmp.write_text(json.dumps(yeni, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, yol)
             return yeni
-        except Exception:
-            pass
+        except Exception as exc:
+            _SON_CLI_HATASI = str(exc)
     return onbellek
 
 
@@ -703,6 +711,9 @@ def claude_oku(simdi: datetime | None = None, calistir: bool = True) -> dict[str
             secilen = (mtime, yol, tur, veri)
         kaynaklar.append((tur, veri))
     masaustu = max(_claude_masaustu_ornekleri(), key=lambda kayit: kayit[0], default=None)
+    cli_taze_mi = cli is not None and simdi_dt.timestamp() - float(cli["zaman"]) <= 600
+    if _SON_CLI_HATASI == CLAUDE_GIRIS_YOK and not cli_taze_mi:
+        return _hata_saglayici("claude", "claude", CLAUDE_GIRIS_YOK, hak)
     if cli is not None:
         cli_yaeni = float(cli["zaman"])
         cli_taze = simdi_dt.timestamp() - cli_yaeni <= 600
