@@ -319,6 +319,44 @@ class TestKota(unittest.TestCase):
         self.assertEqual({s["ad"] for s in sonuclar}, {"gemini", "agy-claude-gpt"})
         self.assertTrue(all(s["durum"] != "hata" for s in sonuclar))
 
+    def test_agy_ag_yokken_calistirilmaz_onbellek_kullanilir(self) -> None:
+        """NEDEN: Ağ yokken bayat önbelleğin kullanılıp agy.exe'nin çalıştırılmadığını doğrular."""
+        onbellek = self.kota_dizin / "agy_onbellek.json"
+        onbellek.write_text(json.dumps(ORNEK_AGY_JSON), encoding="utf-8")
+        eski = SIMDI.timestamp() - 3600
+        os.utime(onbellek, (eski, eski))
+        with patch.object(kota, "_ag_erisilebilir_mi", return_value=False), patch.object(kota.subprocess, "run") as calistir:
+            sonuc = kota.agy_oku(simdi=SIMDI)
+        calistir.assert_not_called()
+        gemini = next(s for s in sonuc if s["ad"] == "gemini")
+        self.assertEqual(gemini["durum"], "ok")
+        self.assertTrue(gemini["pencereler"])
+
+    def test_agy_ag_yok_onbellek_yok_hata(self) -> None:
+        """NEDEN: Ağ ve önbellek yokken hata üretilip agy.exe'nin çalıştırılmadığını doğrular."""
+        with patch.object(kota, "_ag_erisilebilir_mi", return_value=False), patch.object(kota.subprocess, "run") as calistir:
+            sonuc = kota.agy_oku(simdi=SIMDI)
+        calistir.assert_not_called()
+        self.assertTrue(all(s["durum"] == "hata" for s in sonuc))
+        self.assertTrue(all("ağ yok" in s["hata"] for s in sonuc))
+
+    def test_agy_ag_varken_calistirilir(self) -> None:
+        """NEDEN: Ağ erişilebilirken agy.exe'nin bir kez çalışıp JSON çıktısının işlendiğini doğrular."""
+        agy = self.kota_dizin / "agy.exe"
+        agy.touch()
+        class Sonuc:
+            returncode = 0
+            stdout = json.dumps(ORNEK_AGY_JSON)
+        with patch.object(kota, "_ag_erisilebilir_mi", return_value=True), patch.object(kota, "_agy_yolu_bul", return_value=agy), patch.object(kota.subprocess, "run", return_value=Sonuc()) as calistir:
+            sonuc = kota.agy_oku(simdi=SIMDI)
+        calistir.assert_called_once()
+        self.assertEqual(next(s for s in sonuc if s["ad"] == "gemini")["durum"], "ok")
+
+    def test_ag_erisilebilir_mi_hata_false(self) -> None:
+        """NEDEN: Soket hatalarının ağ erişilemez sonucuna çevrildiğini doğrular."""
+        with patch.object(kota.socket, "create_connection", side_effect=OSError("kapalı")):
+            self.assertFalse(kota._ag_erisilebilir_mi())
+
     def test_agy_okunamama_hatasinda_argon_yok(self) -> None:
         """NEDEN: agy hiç okunamadığında isteğe bağlı Argon için hata satırı üretilmediğini doğrular."""
         sonuclar = kota._agy_hata_listesi({}, "agy kullanılamıyor")

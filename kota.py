@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -350,6 +351,24 @@ def _agy_hata_listesi(ayar: dict[str, Any], hata: str) -> list[dict[str, Any]]:
     ]
 
 
+AGY_AG_KONTROL_HOST = "oauth2.googleapis.com"
+AGY_AG_KONTROL_PORT = 443
+AGY_AG_KONTROL_SURE = 3.0
+
+
+def _ag_erisilebilir_mi(
+    host=AGY_AG_KONTROL_HOST,
+    port=AGY_AG_KONTROL_PORT,
+    sure=AGY_AG_KONTROL_SURE,
+) -> bool:
+    """İnternet yokken agy'nin etkileşimli Google giriş sayfası açmasını önler."""
+    try:
+        with socket.create_connection((host, port), timeout=sure):
+            return True
+    except OSError:
+        return False
+
+
 def agy_oku(simdi: datetime | None = None, calistir: bool = True) -> list[dict[str, Any]]:
     """agy /usage çıktısını önbellekten veya agy.exe üzerinden okur."""
     simdi_dt = _simdi_al(simdi)
@@ -386,6 +405,20 @@ def agy_oku(simdi: datetime | None = None, calistir: bool = True) -> list[dict[s
         if not calistir:
             return _agy_hata_listesi(ayar, "agy önbellek yok")
 
+        # Ağ yokken agy giriş anahtarını yenileyemiyor ve tarayıcıda Google giriş
+        # sayfası açıyor; bu yüzden agy'yi çalıştırma, bayat önbelleği kullan.
+        if not _ag_erisilebilir_mi():
+            try:
+                ham_veri = json.loads(onbellek_yolu.read_text(encoding="utf-8"))
+                veri_zamani_dt = datetime.fromtimestamp(
+                    os.path.getmtime(onbellek_yolu), tz=timezone.utc
+                ).astimezone(simdi_dt.tzinfo)
+            except (OSError, json.JSONDecodeError):
+                return _agy_hata_listesi(
+                    ayar, "ağ yok: agy çalıştırılmadı (giriş sayfası açılmasın diye)"
+                )
+
+    if ham_veri is None:
         agy_yolu = _agy_yolu_bul()
         if not agy_yolu.exists():
             return _agy_hata_listesi(ayar, "agy.exe bulunamadı")
