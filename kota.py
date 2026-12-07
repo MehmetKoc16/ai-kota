@@ -495,6 +495,9 @@ def agy_oku(simdi: datetime | None = None, calistir: bool = True) -> list[dict[s
 
             kullanilan = round((1.0 - float(kalan)) * 100.0, 1)
             sifirlanma_dt = _iso_coz(kova.get("reset_time"), simdi_dt.tzinfo)
+            if sifirlanma_dt is not None and sifirlanma_dt.year < 2000:
+                # agy, hiç kullanılmamış pencere için 1970-01-01 (epoch 0) döndürüyor: sıfırlanma yok say.
+                sifirlanma_dt = None
             pencereler.append(
                 _pencere_olustur(pencere_adi, kullanilan, sifirlanma_dt, pencere_dk, simdi_dt)
             )

@@ -305,6 +305,21 @@ class TestKota(unittest.TestCase):
         self.assertEqual(claude_gpt_p["5s"]["kullanilan"], 0.0)
         self.assertEqual(claude_gpt_p["haftalik"]["kullanilan"], 0.0)
 
+    def test_agy_epoch_sifirlanma_yok_sayilir(self) -> None:
+        """NEDEN: agy kullanılmamış pencerede reset_time 1970-01-01 veriyor; panel '%0 · şimdi' gösterip bayat sanılıyordu (2026-12-07)."""
+        onbellek = self.kota_dizin / "agy_onbellek.json"
+        veri = json.loads(json.dumps(ORNEK_AGY_JSON))
+        for grup in veri["command"]["data"]["groups"]:
+            if grup["name"] == "Claude and GPT models":
+                for kova in grup["buckets"]:
+                    kova["reset_time"] = "1970-01-01T00:00:00Z"
+        onbellek.write_text(json.dumps(veri), encoding="utf-8")
+
+        harita = {s["ad"]: s for s in kota.agy_oku(simdi=SIMDI, calistir=False)}
+        gpt = harita["agy-claude-gpt"]
+        self.assertEqual(gpt["durum"], "ok")
+        self.assertTrue(all(p["sifirlanma"] is None for p in gpt["pencereler"]))
+
     def test_agy_argon_olmayan_cikti(self) -> None:
         """NEDEN: Argon grubu olmayan yeni agy çıktısında isteğe bağlı grubun listelenmediğini doğrular."""
         onbellek = self.kota_dizin / "agy_onbellek.json"
